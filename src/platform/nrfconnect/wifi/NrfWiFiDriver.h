@@ -27,7 +27,8 @@ namespace NetworkCommissioning {
 
 inline constexpr uint8_t kMaxWiFiNetworks                  = 1;
 inline constexpr uint8_t kWiFiScanNetworksTimeOutSeconds   = 10;
-inline constexpr uint8_t kWiFiConnectNetworkTimeoutSeconds = 35;
+inline constexpr uint8_t kWiFiConnectRequestTimeoutSeconds = 25;
+inline constexpr uint8_t kWiFiConnectNetworkTimeoutSeconds = kWiFiConnectRequestTimeoutSeconds + kWiFiScanNetworksTimeOutSeconds;
 
 class NrfWiFiScanResponseIterator : public Iterator<WiFiScanResponse>
 {

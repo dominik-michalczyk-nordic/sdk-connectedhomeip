@@ -449,7 +449,8 @@ void WiFiManager::ScanDoneHandler(Platform::UniquePtr<uint8_t> data, size_t leng
                 return;
             }
 
-            Instance().mWiFiState = WIFI_STATE_ASSOCIATING;
+            Instance().mWiFiState                      = WIFI_STATE_ASSOCIATING;
+            Instance().mApplicationDisconnectRequested = false;
 
             if (net_mgmt(NET_REQUEST_WIFI_CONNECT, Instance().mNetIf, &(Instance().mWiFiParams.mParams),
                          sizeof(wifi_connect_req_params)))
@@ -503,13 +504,25 @@ void WiFiManager::ConnectHandler(Platform::UniquePtr<uint8_t> data, size_t lengt
         const wifi_status * status  = reinterpret_cast<const wifi_status *>(rawData);
         wifi_conn_status connStatus = status->conn_status;
 
+        // wpa_supplicant may report WIFI_STATUS_CONN_AP_NOT_FOUND as an intermediate result
+        // during scan retries before a connection is established or WIFI_STATUS_CONN_TIMEOUT occurs.
+        VerifyOrReturn(WIFI_STATUS_CONN_AP_NOT_FOUND != connStatus);
+
         if (connStatus)
         {
-            ChipLogProgress(DeviceLayer, "Connection to WiFi network failed or was terminated by another request");
-            Instance().mWiFiState = WIFI_STATE_DISCONNECTED;
-            if (Instance().mHandling.mOnConnectionDone)
+            // wpa_supplicant may report multiple failures for one attempt; only the first completes it.
+            bool attemptPending = Instance().mWiFiState != WIFI_STATE_DISCONNECTED;
+            bool isDuplicateFailure = !attemptPending && Instance().mApplicationDisconnectRequested;
+            VerifyOrReturn(!isDuplicateFailure);
+
+            if (attemptPending)
             {
-                Instance().mHandling.mOnConnectionDone(connStatus);
+                ChipLogProgress(DeviceLayer, "Connection to WiFi network failed or was terminated by another request");
+                Instance().mWiFiState = WIFI_STATE_DISCONNECTED;
+                if (Instance().mHandling.mOnConnectionDone)
+                {
+                    Instance().mHandling.mOnConnectionDone(connStatus);
+                }
             }
 
             WiFiDiagnosticsDelegate * delegate = GetDiagnosticDataProvider().GetWiFiDiagnosticsDelegate();
@@ -526,9 +539,6 @@ void WiFiManager::ConnectHandler(Platform::UniquePtr<uint8_t> data, size_t lengt
                 case WIFI_STATUS_CONN_FAIL:
                 case WIFI_STATUS_CONN_TIMEOUT:
                     associationFailureCause = to_underlying(AssociationFailureCauseEnum::kAssociationFailed);
-                    break;
-                case WIFI_STATUS_CONN_AP_NOT_FOUND:
-                    associationFailureCause = to_underlying(AssociationFailureCauseEnum::kSsidNotFound);
                     break;
                 default:
                     associationFailureCause = to_underlying(AssociationFailureCauseEnum::kUnknown);

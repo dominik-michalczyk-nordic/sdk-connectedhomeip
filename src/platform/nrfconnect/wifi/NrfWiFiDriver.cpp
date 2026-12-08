@@ -110,7 +110,7 @@ CHIP_ERROR NrfWiFiDriver::Init(NetworkStatusChangeCallback * networkStatusChange
         WiFiManager::ConnectionHandling handling{ [](const wifi_conn_status & connStatus) {
                                                      Instance().OnNetworkConnStatusChanged(connStatus);
                                                  },
-                                                  System::Clock::Seconds32{ kWiFiConnectNetworkTimeoutSeconds } };
+                                                  System::Clock::Seconds32{ kWiFiConnectRequestTimeoutSeconds } };
         ReturnErrorOnFailure(
             WiFiManager::Instance().Connect(mStagingNetwork.GetSsidSpan(), mStagingNetwork.GetPassSpan(), handling));
     }
@@ -155,6 +155,17 @@ void NrfWiFiDriver::OnNetworkConnStatusChanged(const wifi_conn_status & connStat
 
     if (mpConnectCallback)
     {
+        if (status != Status::kSuccess)
+        {
+            // Stop wpa_supplicant background retries so it cannot connect after ConnectNetwork fails.
+            // Reboot and RevertConfiguration reconnects do not set mpConnectCallback and keep retrying.
+            CHIP_ERROR err = WiFiManager::Instance().Disconnect();
+            if (err != CHIP_NO_ERROR)
+            {
+                ChipLogError(DeviceLayer, "Disconnect after connection failure failed: %" CHIP_ERROR_FORMAT, err.Format());
+            }
+        }
+
         mpConnectCallback->OnResult(status, CharSpan(), 0);
         mpConnectCallback = nullptr;
     }
@@ -195,7 +206,7 @@ CHIP_ERROR NrfWiFiDriver::RevertConfiguration()
         WiFiManager::ConnectionHandling handling{ [](const wifi_conn_status & connStatus) {
                                                      Instance().OnNetworkConnStatusChanged(connStatus);
                                                  },
-                                                  System::Clock::Seconds32{ kWiFiConnectNetworkTimeoutSeconds } };
+                                                  System::Clock::Seconds32{ kWiFiConnectRequestTimeoutSeconds } };
         ReturnErrorOnFailure(
             WiFiManager::Instance().Connect(mStagingNetwork.GetSsidSpan(), mStagingNetwork.GetPassSpan(), handling));
     }
@@ -250,7 +261,7 @@ void NrfWiFiDriver::ConnectNetwork(ByteSpan networkId, ConnectCallback * callbac
     WiFiManager::ConnectionHandling handling{ [](const wifi_conn_status & connStatus) {
                                                  Instance().OnNetworkConnStatusChanged(connStatus);
                                              },
-                                              System::Clock::Seconds32{ kWiFiConnectNetworkTimeoutSeconds } };
+                                              System::Clock::Seconds32{ kWiFiConnectRequestTimeoutSeconds } };
 
     VerifyOrExit(mpConnectCallback == nullptr, status = Status::kUnknownError);
     mpConnectCallback = callback;
